@@ -8,5 +8,6 @@ if (src / 'index.html').exists():
     html = (src / 'index.html').read_text(encoding='utf-8')
     html = html.replace('/*CSS*/', (src / 'style.css').read_text(encoding='utf-8'))
     html = html.replace('/*ENGINE*/', eng).replace('/*UI*/', (src / 'ui.js').read_text(encoding='utf-8'))
+    dist.mkdir(exist_ok=True)
     (dist / 'index.html').write_text(html, encoding='utf-8')
     print('built', len(html))
