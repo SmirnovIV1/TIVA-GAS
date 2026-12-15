@@ -11,22 +11,28 @@
     return { patient: { age: 40, weight: 70, height: 170, sex: 'm' }, drugs: [], marks: [], sel: null, caseId: null, caseLabel: '', caseOp: '', clock: { run: false, base: 0, wall: 0, speed: 1 }, startWall: null,
       win: 1800, sound: false, uid: 1, defModel: {}, fxMetric: 'ptol', sim: false, wkStop: 0, wkFgf: 6, gas: { cur: { agent: 'sevo', del: 0, n2o: 0, fgf: 4, mv: 5.9, vt: 490, coK: 1, closed: false }, events: [], et: null } };
   }
+  var recovery = false, unreadSession = null;
+  function object(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function events(v) { return Array.isArray(v) && v.every(function (ev) { return object(ev) && typeof ev.t === 'number' && isFinite(ev.t) && ev.t >= 0; }); }
   function load() {
     try {
-      var s = JSON.parse(localStorage.getItem(KEY));
-      if (s && s.patient && Array.isArray(s.drugs) && s.gas && s.gas.cur) {
-        var d = def(); for (var k in s) d[k] = s[k];
-        d.drugs = d.drugs.filter(function (x) { return E.modelById(x.model); });
-        if (!E.AGENTS[d.gas.cur.agent]) d.gas = def().gas;
-        if (s.sim == null) d.sim = d.startWall ? (d.clock.speed !== 1 || !d.clock.run) : false;
-        return d;
-      }
-    } catch (e) {}
-    return def();
+      var raw = localStorage.getItem(KEY);
+      if (raw === null) return def();
+      unreadSession = raw;
+      var s = JSON.parse(raw);
+      if (!object(s) || !object(s.patient) || !Array.isArray(s.drugs) || !object(s.gas) || !object(s.gas.cur)) throw Error('session');
+      var d = def(); for (var k in d) if (Object.prototype.hasOwnProperty.call(s, k)) d[k] = s[k];
+      if (!object(d.clock) || !isFinite(d.clock.base) || !isFinite(d.clock.wall) || ![1, 10, 60].includes(d.clock.speed) ||
+          !object(d.defModel) || !events(d.marks) || !events(d.gas.events) ||
+          !Object.prototype.hasOwnProperty.call(E.AGENTS, d.gas.cur.agent) ||
+          !d.drugs.every(function (x) { return object(x) && events(x.events) && E.modelById(x.model); })) throw Error('session');
+      if (s.sim == null) d.sim = d.startWall ? (d.clock.speed !== 1 || !d.clock.run) : false;
+      return d;
+    } catch (e) { recovery = true; return def(); }
   }
   var S = load(), R = {}, G = { sim: null, tEnd: 0, dirty: true, body: null, lastWall: 0, lastT: -1 }, tab = 'tiva', hover = null;
   var VER = 0; E.setTemp(S.patient);
-  function save() { VER++; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function save() { VER++; if (recovery) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
   function real() { return !!S.startWall && !S.sim; }
   function now() { if (real()) return Math.max(0, (Date.now() - S.startWall) / 1000); var c = S.clock; return c.run ? c.base + (Date.now() - c.wall) / 1000 * c.speed : c.base; }
   function rebase() { var t = now(); S.clock.base = t; S.clock.wall = Date.now(); }
@@ -871,7 +877,7 @@
 
   /* ---------- план операций и архив ---------- */
   var CKEY = 'tivasim_cases_v1', CASES = (function () { try { var a = JSON.parse(localStorage.getItem(CKEY)); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
-  function saveCases() { try { localStorage.setItem(CKEY, JSON.stringify(CASES)); } catch (e) { note('Не удалось сохранить план: мало памяти на устройстве'); } }
+  function saveCases() { if (recovery) return note('Временный режим: изменения не сохраняются'); try { localStorage.setItem(CKEY, JSON.stringify(CASES)); } catch (e) { note('Не удалось сохранить план: мало памяти на устройстве'); } }
   function isoDate(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function dateRu(iso) { var a = iso.split('-'), d = new Date(+a[0], +a[1] - 1, +a[2]), wd = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][d.getDay()], t = isoDate(new Date()), tm = isoDate(new Date(Date.now() + 864e5)); return (iso === t ? 'Сегодня, ' : iso === tm ? 'Завтра, ' : '') + (+a[2]) + ' ' + ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'][+a[1] - 1] + ', ' + wd; }
   var planDate = isoDate(new Date(Date.now() + (new Date().getHours() >= 14 ? 864e5 : 0)));
@@ -1068,6 +1074,47 @@
   var w = S.patient.weight; if (!S.gas.events.length && S.gas.cur.vt === 490 && w !== 70) { S.gas.cur.vt = Math.round(w * 7 / 10) * 10; S.gas.cur.mv = +(S.gas.cur.vt * 12 / 1000).toFixed(1); }
   paintPatient(); paintClock(); paintSound(); gasPaint(); renderStruct(); renderPlan();
   $('#tPlan').addEventListener('click', function () { showTab('plan'); });
-  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('./sw.js').catch(function () {});
+  var boot = $('#bootStatus'), recoverActions = $('#recoverActions'), recoverMessage = $('#recoverMessage');
+  boot.textContent = recovery ? 'Сохранённый сеанс не удалось открыть. Исходная запись не изменена. Сейчас открыт временный режим: новые записи не сохраняются.' : '';
+  boot.hidden = !recovery;
+  recoverActions.hidden = !recovery || unreadSession === null;
+  var recoveryCopy = null;
+  function verifyOriginal() {
+    if (localStorage.getItem(KEY) !== unreadSession) throw Error('changed');
+  }
+  function keepUnreadSession() {
+    verifyOriginal();
+    if (recoveryCopy !== null && localStorage.getItem(recoveryCopy) === unreadSession) return;
+    var name = KEY + ':recovery:' + Date.now(), key = name, n = 0;
+    while (localStorage.getItem(key) !== null) key = name + ':' + (++n);
+    localStorage.setItem(key, unreadSession);
+    if (localStorage.getItem(key) !== unreadSession) throw Error('copy');
+    recoveryCopy = key;
+  }
+  function recoveryError(e) {
+    recoverMessage.textContent = e.message === 'changed' ?
+      'Запись изменилась в другом окне. Обновите приложение; текущая запись не заменена.' :
+      'Не удалось надёжно сохранить данные. Временный режим остаётся включён.';
+  }
+  $('#recoverCopy').addEventListener('click', function () {
+    try { keepUnreadSession(); recoverMessage.textContent = 'Копия сохранена локально на этом устройстве. Текущая запись не изменена.'; }
+    catch (e) { recoveryError(e); }
+  });
+  $('#recoverReset').addEventListener('click', function () {
+    if (!window.confirm('Начать новый пустой сеанс? Исходная запись будет сохранена отдельной копией на этом устройстве. Архив и планы останутся без изменений.')) return;
+    function replace() {
+      if (!recovery || unreadSession === null) return;
+      try {
+        keepUnreadSession();
+        var next = JSON.stringify(def());
+        verifyOriginal();
+        localStorage.setItem(KEY, next);
+        if (localStorage.getItem(KEY) !== next) throw Error('write');
+        location.reload();
+      } catch (e) { recoveryError(e); }
+    }
+    if (navigator.locks && navigator.locks.request) navigator.locks.request(KEY + ':recovery', replace).catch(recoveryError);
+    else replace();
+  });
   self.__tiva = { S: S, G: G, now: now, refresh: renderAll };
 })();

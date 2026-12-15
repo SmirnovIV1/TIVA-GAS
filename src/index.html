@@ -25,6 +25,11 @@
 </header>
 
 <main>
+<div class="card" id="bootStatus" role="status">TIVA Sim не завершил запуск. Если экран не меняется, откройте приложение снова с интернетом. Не удаляйте данные сайта.</div>
+<div class="card" id="recoverActions" hidden>
+  <div class="row"><button type="button" class="btn" id="recoverCopy">Сохранить копию на устройстве</button><button type="button" class="btn" id="recoverReset">Начать новый сеанс…</button></div>
+  <p id="recoverMessage" role="status"></p>
+</div>
   <section class="panel active" id="p-tiva">
     <div class="card casebar" id="caseBar" style="display:none"></div>
     <div class="chips" id="chips"></div>
@@ -314,6 +319,11 @@
 <div class="toast" id="toast"></div>
 <div class="note2" id="note"></div>
 
+<script>
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('./sw.js').catch(function () {});
+}
+</script>
 <script>
 /*ENGINE*/
 </script>
